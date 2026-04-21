@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mateo: Reto Jurásico</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Arial Black', sans-serif; }
+        canvas { display: block; margin: 0 auto; background: #ff5722; cursor: pointer; }
+        #ui { position: absolute; top: 5%; left: 50%; transform: translateX(-50%); color: #fff; text-shadow: 4px 4px #000; text-align: center; pointer-events: none; width: 100%; }
+        h1 { font-size: 60px; margin: 0; color: #ffeb3b; }
+        .reward { color: #00e5ff; font-size: 30px; display: none; animation: bounce 0.5s infinite; }
+        @keyframes bounce { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h1 id="score">0</h1>
+        <div id="rewardMsg" class="reward">¡GANASTE UN HELADO! 🍦</div>
+        <p id="msg" style="font-size: 20px;">¡MATEO, VUELA SOBRE LOS VOLCANES!</p>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const rewardEl = document.getElementById('rewardMsg');
+    const msgEl = document.getElementById('msg');
+
+    canvas.width = 400;
+    canvas.height = 600;
+
+    // --- MOTOR DE AUDIO ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    function playSound(freq, type, duration, vol) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function playMusic() {
+        const drumPattern = [60, 50, 60, 40]; 
+        let step = 0;
+        setInterval(() => {
+            if(gameActive) {
+                playSound(drumPattern[step % 4], 'sine', 0.4, 0.2); // Tambor jurásico
+                if(step % 8 === 0) playSound(110, 'sawtooth', 0.8, 0.05); // Bajo
+                step++;
+            }
+        }, 400);
+    }
+
+    // --- OBJETOS ---
+    let bird = { x: 70, y: 300, w: 40, h: 30, gravity: 0.6, lift: -9, velocity: 0 };
+    let pipes = [];
+    let particles = [];
+    let frame = 0;
+    let score = 0;
+    let gameActive = false;
+
+    // Crear ceniza volcánica
+    for(let i=0; i<30; i++) {
+        particles.push({ x: Math.random()*400, y: Math.random()*600, s: Math.random()*2+1 });
+    }
+
+    function flap() {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        if (!gameActive) {
+            resetGame();
+            gameActive = true;
+            msgEl.style.display = 'none';
+        }
+        bird.velocity = bird.lift;
+        playSound(150, 'triangle', 0.2, 0.1); // Sonido aleteo
+    }
+    window.addEventListener('keydown', (e) => { if(e.code === 'Space') flap(); });
+    canvas.addEventListener('mousedown', flap);
+
+    function resetGame() {
+        bird.y = 300; bird.velocity = 0;
+        pipes = []; score = 0; frame = 0;
+        scoreEl.innerText = score;
+        rewardEl.style.display = 'none';
+    }
+
+    function drawScene() {
+        // Cielo animado
+        let hue = 15 + Math.sin(frame * 0.01) * 5;
+        ctx.fillStyle = `hsl(${hue}, 100%, 50%)`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Nombre MATEO animado
+        ctx.save();
+        let scale = 1 + Math.sin(frame * 0.05) * 0.05;
+        ctx.translate(200, 200);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.font = 'bold 70px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('MATEO', 0, 0);
+        ctx.restore();
+
+        // Ceniza cayendo
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        particles.forEach(p => {
+            p.y += p.s; p.x -= 0.5;
+            if(p.y > 600) p.y = -10;
+            if(p.x < 0) p.x = 400;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.s, 0, Math.PI*2);
+            ctx.fill();
+        });
+
+        // Volcanes con lava
+        [50, 250].forEach((vx, i) => {
+            let shake = Math.sin(frame * 0.2) * 2;
+            ctx.fillStyle = '#3e2723';
+            ctx.beginPath();
+            ctx.moveTo(vx + shake, 600);
+            ctx.lineTo(vx + 75 + shake, 400);
+            ctx.lineTo(vx + 150 + shake, 600);
+            ctx.fill();
+            // Lava brillando
+            ctx.fillStyle = frame % 20 < 10 ? '#ffeb3b' : '#ff5722';
+            ctx.fillRect(vx + 70 + shake, 400, 10, 5);
+        });
+    }
+
+    function update() {
+        if (!gameActive) return;
+        bird.velocity += bird.gravity;
+        bird.y += bird.velocity;
+
+        if (frame % 90 === 0) {
+            let gap = 170;
+            let h = Math.random() * (canvas.height - 350) + 100;
+            pipes.push({ x: canvas.width, top: h, bottom: canvas.height - h - gap, scored: false });
+        }
+
+        pipes.forEach(p => {
+            p.x -= 4;
+            // Colisión con rocas
+            if (bird.x + 30 > p.x && bird.x < p.x + 60) {
+                if (bird.y < p.top || bird.y + 25 > canvas.height - p.bottom) gameOver();
+            }
+            // Punto conseguido
+            if (p.x < bird.x && !p.scored) {
+                score++;
+                p.scored = true;
+                scoreEl.innerText = score;
+                playSound(880, 'sine', 0.2, 0.1); // Sonido punto
+                if(score === 10) {
+                    rewardEl.style.display = 'block';
+                    playSound(523, 'square', 0.5, 0.1); // Sonido especial 10 pts
+                }
+            }
+        });
+        pipes = pipes.filter(p => p.x > -70);
+
+        if (bird.y > 600 || bird.y < 0) gameOver();
+        frame++;
+    }
+
+    function drawBird() {
+        ctx.fillStyle = '#4caf50'; // Cuerpo verde
+        ctx.fillRect(bird.x, bird.y, 40, 30);
+        ctx.fillStyle = '#ffc107'; // Pico
+        ctx.fillRect(bird.x + 35, bird.y + 10, 15, 8);
+        // Ala animada
+        ctx.fillStyle = '#388e3c';
+        let wing = Math.sin(frame * 0.3) * 15;
+        ctx.fillRect(bird.x + 5, bird.y + 10 + wing, 20, 5);
+    }
+
+    function gameOver() {
+        gameActive = false;
+        msgEl.style.display = 'block';
+        msgEl.innerHTML = `¡EXTINCIÓN!<br>Puntos: ${score}<br>TOCA PARA VOLVER A INTENTARLO`;
+    }
+
+    function loop() {
+        ctx.clearRect(0, 0, 400, 600);
+        drawScene();
+        pipes.forEach(p => {
+            ctx.fillStyle = '#5d4037'; // Color roca sedimentaria
+            ctx.fillRect(p.x, 0, 60, p.top);
+            ctx.fillRect(p.x, canvas.height - p.bottom, 60, p.bottom);
+            // Bordes de lava en la roca
+            ctx.fillStyle = '#bf360c';
+            ctx.fillRect(p.x, p.top - 5, 60, 5);
+            ctx.fillRect(p.x, canvas.height - p.bottom, 60, 5);
+        });
+        drawBird();
+        update();
+        requestAnimationFrame(loop);
+    }
+
+    playMusic();
+    loop();
+</script>
+</body>
+</html>
